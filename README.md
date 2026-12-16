@@ -20,7 +20,7 @@ For the tested, alert-grade detections and the framework itself:
 
 | File | What it hunts | MITRE |
 |---|---|---|
-| `C2_HTTPS_Jitter_BeaconShape.kql` | HTTPS beacon shape / jitter cadence from non-browser processes | T1071.001, T1573 |
+| `C2_HTTPS_Beacon_Jitter_Cadence_MTDF.kql` | HTTPS beacon shape / jitter cadence from non-browser processes | T1071.001, T1573 |
 | `secrets_recon_hunt.kql` | Targeted filesystem searches for credentials / secret files | T1552, T1083 |
 | `rogue_unmanaged_device_exposure.kql` | Telemetry-visible hosts unknown or not onboarded to Defender (control-plane) | TA0005, T1562 |
 | `internet_facing_exploitable_vulns.kql` | Internet-facing devices carrying exploitable CVEs | TA0001 |
