@@ -1,0 +1,119 @@
+// ============================================================================
+// COMPOSITE HUNT (L2/L2.5): Rogue / Unmanaged / Misconfigured Device Exposure
+// Author: Ala Dabat
+// Version: 2026-02-01 (v2.1) - Name-normalised + SourceConfidence + TVM mapping
+// Bar: HUNT (control-plane / asset governance) - analyst-triaged, not an autonomous alert.
+//
+// PURPOSE
+//   Detect endpoints that appear in enterprise telemetry but are:
+//     A) Unknown to Microsoft Defender inventory (shadow/unmanaged/spoofed asset risk), OR
+//     B) Known but not onboarded / misconfigured for EDR coverage (visibility/control-plane risk).
+//
+// MINIMUM TRUTH
+//   A device (hostname) appears in security telemetry within the lookback window.
+//   (Telemetry presence is non-negotiable. Everything else is reinforcement/scoring.)
+//
+// REINFORCEMENT (prioritisation only; does not redefine truth)
+//   R1: Device missing from MDE DeviceInfo inventory (strong unmanaged signal).
+//   R2: OnboardingState not "Onboarded" (EDR coverage gap).
+//   R3: TVM indicates EDR secure-configuration noncompliance (ConfigurationSubcategory == "EDR").
+//   R4: Hostname deviates from corporate naming convention.
+//   R5: Multiple telemetry sources observed the device (confidence it is real in-estate).
+//
+// DESIGN NOTES
+//   - HUNT-GRADE SCALE: scoring here is 0-18 (threshold 4), intentionally NOT the
+//     framework base-55/threshold-75. This is a posture/coverage hunt, not an alert rule.
+//   - KNOWN LIMITATION: NormName joins can fan out when two devices normalise to the
+//     same short name (FQDN vs short, casing, renames). Treat multi-row hosts as one.
+//   - Not maliciousness proof. A high-value posture-exposure hunt.
+//   - Tune ApprovedNamingPattern, lookback, and lab/test allowlists per environment.
+//
+// DATA: DeviceInfo, DeviceNetworkEvents, DeviceProcessEvents, DeviceLogonEvents,
+//       DeviceTvmSecureConfigurationAssessment (+KB)
+// MITRE (contextual): TA0005 Defense Evasion, T1562 Impair Defenses,
+//                     TA0001 Initial Access, TA0008 Lateral Movement
+// ============================================================================
+
+let lookback = 30d;
+let ApprovedNamingPattern = @"^ACME-(DC|SVC|SQL|WIN|LAP|ADMIN)-\d{2}$";  // tune to your org
+let NormalizeName = (n:string) { tolower(split(tostring(n), ".")[0]) };
+
+let MDEInventory =
+  DeviceInfo
+  | where Timestamp >= ago(lookback)
+  | summarize arg_max(Timestamp, *) by DeviceId
+  | extend NormName = NormalizeName(DeviceName)
+  | project MDE_DeviceId = DeviceId, DeviceName, NormName, OSPlatform, OnboardingState;
+
+let TelemetryDevices =
+  union isfuzzy=true
+    (DeviceNetworkEvents | where Timestamp >= ago(lookback) | project Timestamp, DeviceId, DeviceName, Source="Network"),
+    (DeviceProcessEvents | where Timestamp >= ago(lookback) | project Timestamp, DeviceId, DeviceName, Source="Process"),
+    (DeviceLogonEvents   | where Timestamp >= ago(lookback) | project Timestamp, DeviceId, DeviceName, Source="Logon")
+  | where isnotempty(DeviceName)
+  | extend NormName = NormalizeName(DeviceName)
+  | summarize
+      LastSeen    = max(Timestamp),
+      AnyDeviceId = any(DeviceId),
+      Sources     = make_set(Source, 10),
+      SourceCount = dcount(Source)
+    by NormName
+  | project NormName, LastSeen, TelemetryDeviceId = AnyDeviceId, Sources, SourceCount;
+
+let EdrConfigIssues =
+  DeviceTvmSecureConfigurationAssessment
+  | where Timestamp >= ago(lookback)
+  | where IsCompliant == 0 and IsApplicable == 1
+  | join kind=inner (DeviceTvmSecureConfigurationAssessmentKB) on ConfigurationId
+  | where ConfigurationSubcategory == "EDR"
+  | summarize EdrIssueCount = count(), EdrIssues = make_set(ConfigurationName, 50) by DeviceId
+  | join kind=leftouter (MDEInventory | project DeviceId = MDE_DeviceId, NormName) on DeviceId
+  | project NormName, EdrIssueCount, EdrIssues;
+
+TelemetryDevices
+| join kind=leftouter MDEInventory on NormName
+| join kind=leftouter EdrConfigIssues on NormName
+| extend
+    NameOk         = toint(NormName matches regex ApprovedNamingPattern),
+    IsUnknownToMDE = toint(isnull(MDE_DeviceId)),
+    IsOnboarded    = toint(OnboardingState == "Onboarded"),
+    HasEdrIssues   = toint(coalesce(EdrIssueCount, 0) > 0),
+    MultiSource    = toint(SourceCount >= 2)
+| extend RiskScore =
+      0
+    + iif(NameOk == 0,         4, 0)
+    + iif(IsUnknownToMDE == 1, 5, 0)
+    + iif(IsOnboarded == 0,    3, 0)
+    + iif(HasEdrIssues == 1,   4, 0)
+    + iif(MultiSource == 1,    2, 0)
+| where RiskScore >= 4
+| extend ExposureClass = case(
+    IsUnknownToMDE == 1,                    "UnmanagedOrUnknownToMDE",
+    IsOnboarded == 0,                       "EDRCoverageGap_NotOnboarded",
+    HasEdrIssues == 1 and IsOnboarded == 1, "EDRPostureGap_Misconfigured",
+    "Other")
+| extend Severity = case(
+    IsUnknownToMDE == 1 and NameOk == 0, "CRITICAL",
+    IsUnknownToMDE == 1,                 "HIGH",
+    IsOnboarded == 0,                    "HIGH",
+    HasEdrIssues == 1,                   "HIGH",
+    NameOk == 0,                         "MEDIUM",
+    "MEDIUM")
+| extend HunterDirective = case(
+    Severity == "CRITICAL" and ExposureClass == "UnmanagedOrUnknownToMDE",
+      "CRITICAL: Telemetry-visible host is UNKNOWN to Defender inventory and breaks naming standard. Validate CMDB/AD/DHCP/NAC. If unrecognised: quarantine/isolate, identify segment/owner, pivot to recent authentications + lateral movement from this host.",
+    Severity == "HIGH" and ExposureClass == "UnmanagedOrUnknownToMDE",
+      "HIGH: Telemetry-visible host missing from Defender inventory. Treat as unmanaged/shadow IT or attacker-controlled endpoint. Identify owner + segment, confirm AD computer object/DHCP lease, prioritise onboarding or isolation.",
+    Severity == "HIGH" and ExposureClass == "EDRCoverageGap_NotOnboarded",
+      "HIGH: Host appears in telemetry but is not fully onboarded to EDR. Confirm sensor deployment, remediate onboarding, validate logging health. Pivot to suspicious activity during the uncovered window.",
+    Severity == "HIGH" and ExposureClass == "EDRPostureGap_Misconfigured",
+      "HIGH: Onboarded host has EDR secure-configuration gaps (TVM EDR subcategory). Fix policy/sensor settings, confirm protections enabled, review recent detections/logons for missed activity.",
+    Severity == "MEDIUM" and NameOk == 0,
+      "MEDIUM: Hostname deviates from naming standard. Validate if legitimate exception; check AD computer object, recent rename events, network segment context.",
+    "Investigate device legitimacy, ownership, and ensure full inventory + EDR coverage.")
+| project
+    LastSeen, DeviceName = coalesce(DeviceName, NormName), NormName,
+    TelemetryDeviceId, MDE_DeviceId, OSPlatform, OnboardingState,
+    Sources, SourceCount, NameOk, IsUnknownToMDE, IsOnboarded, HasEdrIssues,
+    EdrIssueCount, EdrIssues, ExposureClass, RiskScore, Severity, HunterDirective
+| order by RiskScore desc, LastSeen desc
