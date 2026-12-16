@@ -33,3 +33,8 @@ Platform: Microsoft Defender XDR Advanced Hunting (or Sentinel MDE connector). T
 See [`lolbin/`](lolbin/) — 10 curated LOLBin category hunts plus a self-contained
 full-LOLBAS coverage sweep (200 binaries). Curated depth + exhaustive breadth. See its
 [README](lolbin/README.md) for the layout and the corrections applied.
+
+## LOLBin evasion hunt pack
+
+See [`lolbin_evasion/`](lolbin_evasion/) — the 10 LOLBin category hunts hardened to
+catch renamed/masqueraded LOLBins via the PE OriginalFileName. Pair with `lolbin/`.
