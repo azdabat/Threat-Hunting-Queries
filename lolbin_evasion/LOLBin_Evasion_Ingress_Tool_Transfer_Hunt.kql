@@ -33,8 +33,16 @@ DeviceProcessEvents
     BadParent = InitiatingProcessFileName in~ (SuspiciousParents),
     IsDownloader = HasNet,
     IsPersistence = bool(false)
+| extend IsObfuscated = (
+       ProcessCommandLine has "^"
+    or ProcessCommandLine matches regex @"%[^%]{0,40}:~"
+    or ProcessCommandLine matches regex @"![A-Za-z_][A-Za-z0-9_]{0,40}!"
+    or ProcessCommandLine matches regex @"[A-Za-z]""[A-Za-z]"
+    or ProcessCommandLine matches regex @"\s{6,}"
+    )
 | extend RiskScore =
     0
+    + iif(IsObfuscated, 35, 0)   // cmdline obfuscation (reinforcement, converges)
     + iif(IsMasqueraded, 50, 0)
     + iif(HasNet or IsDownloader, 60, 0)
     + iif(HasScript, 50, 0)
@@ -44,6 +52,7 @@ DeviceProcessEvents
     + iif(IsPersistence, 40, 0)
 | where RiskScore >= 50
 | extend Hunter_Directive = case(
+    IsObfuscated, "HIGH: Obfuscated command line on LOLBIN (caret / env-var / quote-split / padding) - likely evasion",
     IsMasqueraded, "CRITICAL: Masqueraded downloader LOLBIN (OriginalFileName mismatch)",
     HasNet or IsDownloader, "CRITICAL: Ingress tool transfer via LOLBIN downloader",
     HasScript, "HIGH: Download + immediate execution pattern (cradle/encoded/script)",

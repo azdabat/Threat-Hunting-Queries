@@ -35,8 +35,16 @@ DeviceProcessEvents
     PcwRunBroker = (FileLower == "pcwrun.exe" or OrigLower == "pcwrun.exe") and ProcessCommandLine has " -s ",
     IsDownloader = ((FileLower == "ieexec.exe" or OrigLower == "ieexec.exe") and HasNet),
     IsPersistence = bool(false)
+| extend IsObfuscated = (
+       ProcessCommandLine has "^"
+    or ProcessCommandLine matches regex @"%[^%]{0,40}:~"
+    or ProcessCommandLine matches regex @"![A-Za-z_][A-Za-z0-9_]{0,40}!"
+    or ProcessCommandLine matches regex @"[A-Za-z]""[A-Za-z]"
+    or ProcessCommandLine matches regex @"\s{6,}"
+    )
 | extend RiskScore =
     0
+    + iif(IsObfuscated, 35, 0)   // cmdline obfuscation (reinforcement, converges)
     + iif(IsMasqueraded, 50, 0)
     + iif(HasNet or IsDownloader, 60, 0)
     + iif(HasScript, 50, 0)
@@ -46,6 +54,7 @@ DeviceProcessEvents
     + iif(PcwRunBroker, 60, 0)
 | where RiskScore >= 50
 | extend Hunter_Directive = case(
+    IsObfuscated, "HIGH: Obfuscated command line on LOLBIN (caret / env-var / quote-split / padding) - likely evasion",
     IsMasqueraded, "CRITICAL: Masqueraded .NET LOLBIN (OriginalFileName mismatch)",
     PcwRunBroker, "CRITICAL: PCWRun execution broker (-s ...) — validate child target immediately",
     HasNet or IsDownloader, "CRITICAL: Remote execution / build execution via .NET toolchain",

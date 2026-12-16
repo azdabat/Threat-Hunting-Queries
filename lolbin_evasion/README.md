@@ -23,9 +23,11 @@ OriginalFileName **mismatch scores as masquerade (+50)**. Use alongside [`../lol
 | `LOLBin_Evasion_Remote_Exec_WMIC_XSL_Hunt.kql` | wmic/winrs + WMIC XSL | T1047 / T1220 |
 | `LOLBin_Evasion_Debugger_Injection_Exec_Hunt.kql` | cdb/windbg/procdump/mavinject | T1055 / T1003.001 |
 
-**Evasion coverage:** renamed-binary / masquerade (OriginalFileName mismatch).
-**Not yet covered:** command-line obfuscation (caret `^`, quote-splitting, env-var
-substitution, whitespace padding) — a candidate next hardening pass.
+**Evasion coverage:**
+- renamed-binary / masquerade — OriginalFileName mismatch (+50)
+- command-line obfuscation — caret `^`, env-var substring tricks (`%VAR:~..%`), delayed
+  expansion (`!var!`), quote-splitting, whitespace padding (+35, reinforcement — converges,
+  never fires solo, since legit scripts use these too)
 
 Corrections vs POC: renamed to descriptive MITRE-tagged filenames; removed the
 `bcedit.exe` typo. Schema was otherwise clean (correct `Timestamp`, correct

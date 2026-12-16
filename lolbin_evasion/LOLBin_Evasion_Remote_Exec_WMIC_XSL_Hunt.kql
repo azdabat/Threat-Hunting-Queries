@@ -38,8 +38,16 @@ DeviceProcessEvents
         and ProcessCommandLine has_any ("http","https"),
     IsDownloader = bool(false),
     IsPersistence = ProcessCommandLine has_any ("schtasks /create","sc \\\\","create")
+| extend IsObfuscated = (
+       ProcessCommandLine has "^"
+    or ProcessCommandLine matches regex @"%[^%]{0,40}:~"
+    or ProcessCommandLine matches regex @"![A-Za-z_][A-Za-z0-9_]{0,40}!"
+    or ProcessCommandLine matches regex @"[A-Za-z]""[A-Za-z]"
+    or ProcessCommandLine matches regex @"\s{6,}"
+    )
 | extend RiskScore =
     0
+    + iif(IsObfuscated, 35, 0)   // cmdline obfuscation (reinforcement, converges)
     + iif(IsMasqueraded, 50, 0)
     + iif(HasNet, 60, 0)
     + iif(HasScript, 50, 0)
@@ -50,6 +58,7 @@ DeviceProcessEvents
     + iif(WmicXsl, 70, 0)
 | where RiskScore >= 50
 | extend Hunter_Directive = case(
+    IsObfuscated, "HIGH: Obfuscated command line on LOLBIN (caret / env-var / quote-split / padding) - likely evasion",
     IsMasqueraded, "CRITICAL: Masqueraded lateral LOLBIN (OriginalFileName mismatch)",
     WmicXsl, "CRITICAL: WMIC XSL proxy execution (/format:http(s)://*.xsl) — code execution likely",
     HasNet and HasScript, "CRITICAL: Remote execution + encoded/script staging (lateral movement likely)",
