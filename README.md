@@ -27,3 +27,9 @@ For the tested, alert-grade detections and the framework itself:
 | `tvm_highest_exploitable_risk.kql` | Devices ranked by exploitable-CVE count | TA0001, TA0003 |
 
 Platform: Microsoft Defender XDR Advanced Hunting (or Sentinel MDE connector). Tune `lookback`, naming patterns and allowlists per tenant before use.
+
+## LOLBin hunt pack
+
+See [`lolbin/`](lolbin/) — 10 curated LOLBin category hunts plus a self-contained
+full-LOLBAS coverage sweep (200 binaries). Curated depth + exhaustive breadth. See its
+[README](lolbin/README.md) for the layout and the corrections applied.

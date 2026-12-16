@@ -1,0 +1,78 @@
+// ============================================================================
+// LOLBin Hunt: Full LOLBAS Binary Coverage (self-contained feed snapshot)
+// Author: Ala Dabat
+// Covers EVERY LOLBAS-documented executable (200 binaries, snapshot from lolbas.csv).
+// MITRE: multiple (T1218 / T1105 / T1059 / T1127 / T1490 / T1003 ...)
+// Bar: HUNT - exhaustive breadth, CPU-aware, analyst-triaged. Run over SHORT windows.
+//
+// NOTE: replaces the externaldata-from-URL version - Defender Advanced Hunting does not
+//       support externaldata() from an arbitrary URL, so the authoritative list is baked
+//       in as a datatable. Regenerate from lolbas.csv when LOLBAS updates.
+// This is the EXHAUSTIVE layer; the curated category hunts are the high-signal layer.
+// ============================================================================
+
+let lookback = 1d;
+let LolbasBins = dynamic([
+    "acccheckconsole.exe","addinutil.exe","adplus.exe","agentexecutor.exe","appcert.exe","appinstaller.exe",
+    "applauncher.exe","appvlp.exe","aspnet_compiler.exe","at.exe","atbroker.exe","bash.exe",
+    "bcp.exe","bginfo.exe","bitsadmin.exe","cdb.exe","certoc.exe","certreq.exe",
+    "certutil.exe","change.exe","cipher.exe","cmd.exe","cmdkey.exe","cmdl32.exe",
+    "cmstp.exe","colorcpl.exe","computerdefaults.exe","configsecuritypolicy.exe","conhost.exe","control.exe",
+    "coregen.exe","createdump.exe","csc.exe","cscript.exe","csi.exe","customshellhost.exe",
+    "datasvcutil.exe","defaultpack.exe","desktopimgdownldr.exe","devicecredentialdeployment.exe","devinit.exe","devtoolslauncher.exe",
+    "devtunnel.exe","dfsvc.exe","diantz.exe","diskshadow.exe","dnscmd.exe","dnx.exe",
+    "dotnet.exe","dsdbutil.exe","dtutil.exe","dump64.exe","dumpminitool.exe","dxcap.exe",
+    "ecmangen.exe","esentutl.exe","eudcedit.exe","eventvwr.exe","excel.exe","expand.exe",
+    "explorer.exe","extexport.exe","extrac32.exe","findstr.exe","finger.exe","fltmc.exe",
+    "forfiles.exe","fsi.exe","fsianycpu.exe","fsutil.exe","ftp.exe","gpscript.exe",
+    "hh.exe","ie4uinit.exe","iediagcmd.exe","ieexec.exe","ilasm.exe","imewdbld.exe",
+    "infdefaultinstall.exe","installutil.exe","intellitrace.exe","iscsicpl.exe","jsc.exe","ldifde.exe",
+    "makecab.exe","mavinject.exe","mftrace.exe","microsoft.nodejstools.pressanykey.exe","microsoft.workflow.compiler.exe","mmc.exe",
+    "mpcmdrun.exe","mpiexec.exe","msaccess.exe","msbuild.exe","msconfig.exe","msdeploy.exe",
+    "msdt.exe","msedge.exe","msedge_proxy.exe","msedgewebview2.exe","mshta.exe","msiexec.exe",
+    "msohtmed.exe","mspub.exe","msxsl.exe","netsh.exe","ngen.exe","ntdsutil.exe",
+    "ntsd.exe","odbcconf.exe","offlinescannershell.exe","onedrivestandaloneupdater.exe","openconsole.exe","pcalua.exe",
+    "pcwrun.exe","pixtool.exe","pktmon.exe","pnputil.exe","powerpnt.exe","presentationhost.exe",
+    "print.exe","printbrm.exe","procdump.exe","protocolhandler.exe","provlaunch.exe","psr.exe",
+    "query.exe","rasautou.exe","rcsi.exe","rdrleakdiag.exe","reg.exe","regasm.exe",
+    "regedit.exe","regini.exe","register-cimprovider.exe","regsvcs.exe","regsvr32.exe","remote.exe",
+    "replace.exe","reset.exe","rpcping.exe","rundll32.exe","runexehelper.exe","runonce.exe",
+    "runscripthelper.exe","sc.exe","schtasks.exe","scriptrunner.exe","setres.exe","settingsynchost.exe",
+    "sftp.exe","sqldumper.exe","sqlps.exe","sqltoolsps.exe","squirrel.exe","ssh.exe",
+    "stordiag.exe","syncappvpublishingserver.exe","tar.exe","te.exe","teams.exe","testwindowremoteagent.exe",
+    "tracker.exe","ttdinject.exe","tttracer.exe","unregmp2.exe","update.exe","vbc.exe",
+    "verclsid.exe","visio.exe","visualuiaverifynative.exe","vsdiagnostics.exe","vshadow.exe","vsiisexelauncher.exe",
+    "vsjitdebugger.exe","vslaunchbrowser.exe","vsls-agent.exe","vstest.console.exe","wab.exe","wbadmin.exe",
+    "wbemtest.exe","wfc.exe","wfmformat.exe","windbg.exe","winfile.exe","winget.exe",
+    "winproj.exe","winword.exe","wlrmdr.exe","wmic.exe","workfolders.exe","wscript.exe",
+    "wsl.exe","wsreset.exe","wt.exe","wuauclt.exe","xbootmgr.exe","xbootmgrsleep.exe",
+    "xsd.exe","xwizard.exe"
+]);
+DeviceProcessEvents
+| where Timestamp > ago(lookback)
+| extend Proc = tolower(FileName)
+| where Proc in (LolbasBins)
+// cheap behavioural gates (CPU-safe): only score LOLBAS execs doing something abuse-shaped
+| extend
+    HasNet        = ProcessCommandLine matches regex @"(?i)(http[s]?://|ftp://)",
+    HasScript     = ProcessCommandLine has_any ("javascript:","vbscript:","scrobj.dll",".sct",".wsf"),
+    HasEncoded    = ProcessCommandLine has_any ("-enc","-encodedcommand","frombase64string"),
+    HasDLLProxy   = ProcessCommandLine has ".dll" or ProcessCommandLine has ".cpl",
+    IsPersistence = ProcessCommandLine has_any ("schtasks","/create","/tn","sc create","reg add"),
+    SuspParent    = InitiatingProcessFileName in~ ("cmd.exe","powershell.exe","pwsh.exe","wscript.exe","cscript.exe","winword.exe","excel.exe","outlook.exe","powerpnt.exe","mshta.exe"),
+    SuspDir       = tolower(ProcessCommandLine) has_any (@"\users\public",@"\programdata",@"\windows\temp",@"\appdata\local\temp",@"\downloads")
+| where HasNet or HasScript or HasEncoded or HasDLLProxy or IsPersistence or SuspParent or SuspDir
+| extend RiskScore =
+      iif(HasNet, 35, 0) + iif(HasScript, 35, 0) + iif(HasEncoded, 30, 0)
+    + iif(HasDLLProxy, 20, 0) + iif(IsPersistence, 30, 0)
+    + iif(SuspParent, 20, 0) + iif(SuspDir, 15, 0)
+| where RiskScore >= 45
+| extend Confidence = case(RiskScore >= 80, "High", RiskScore >= 60, "Medium", "Low")
+| extend ChainId = hash(strcat(DeviceName, "|", tostring(bin(Timestamp, 30m))))
+| extend Hunter_Directive = strcat(Confidence, ": LOLBAS binary ", FileName,
+    " ran with an abuse-shaped command line - validate intent, pivot the process tree and recent outbound, scope same binary+pattern across the fleet.")
+| summarize EventCount = count(), MaxRisk = max(RiskScore), Confidence = any(Confidence),
+            SampleCLI = any(ProcessCommandLine), Binaries = make_set(FileName, 20)
+          by DeviceName, ChainId, Hunter_Directive
+| where not(EventCount > 25 and MaxRisk < 70)
+| order by MaxRisk desc
