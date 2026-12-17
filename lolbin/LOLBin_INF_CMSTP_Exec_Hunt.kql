@@ -20,17 +20,16 @@ DeviceProcessEvents
     "scrobj","javascript","vbscript",
     ".dll",".cpl"
 )
-| extend
-    HasNet = ProcessCommandLine matches regex @"(?i)(http[s]?://|ftp://)",
-    HasScript = ProcessCommandLine has_any ("scrobj.dll","javascript:","vbscript:","wscript.shell"),
-    BadDLLPath = (ProcessCommandLine has ".dll" or ProcessCommandLine has ".cpl") and ProcessCommandLine has_any (SuspiciousDirs),
-    IsRundll32 = FileName =~ "rundll32.exe",
-    WeirdExport = IsRundll32 and ProcessCommandLine matches regex @"(?i),(#\d+|run|start|dllregisterserver|entry|main|shellexec_rundll)",
-    BadParent = InitiatingProcessFileName in~ (SuspiciousParents),
-    CmstpSilent = FileName =~ "cmstp.exe" and ProcessCommandLine has_all (" /s "," /ni "),
-    CmstpRemoteInf = FileName =~ "cmstp.exe" and (ProcessCommandLine has " /au " or HasNet),
-    IsDownloader = (FileName =~ "cmstp.exe" and CmstpRemoteInf) or ((FileName =~ "mshta.exe" or FileName =~ "regsvr32.exe") and HasNet),
-    IsPersistence = bool(false)
+| extend HasNet = ProcessCommandLine matches regex @"(?i)(http[s]?://|ftp://)"
+| extend HasScript = ProcessCommandLine has_any ("scrobj.dll","javascript:","vbscript:","wscript.shell")
+| extend BadDLLPath = (ProcessCommandLine has ".dll" or ProcessCommandLine has ".cpl") and ProcessCommandLine has_any (SuspiciousDirs)
+| extend IsRundll32 = FileName =~ "rundll32.exe"
+| extend WeirdExport = IsRundll32 and ProcessCommandLine matches regex @"(?i),(#\d+|run|start|dllregisterserver|entry|main|shellexec_rundll)"
+| extend BadParent = InitiatingProcessFileName in~ (SuspiciousParents)
+| extend CmstpSilent = FileName =~ "cmstp.exe" and ProcessCommandLine has_all (" /s "," /ni ")
+| extend CmstpRemoteInf = FileName =~ "cmstp.exe" and (ProcessCommandLine has " /au " or HasNet)
+| extend IsDownloader = (FileName =~ "cmstp.exe" and CmstpRemoteInf) or ((FileName =~ "mshta.exe" or FileName =~ "regsvr32.exe") and HasNet)
+| extend IsPersistence = bool(false)
 | extend RiskScore =
     0
     + iif(HasNet or IsDownloader, 60, 0)

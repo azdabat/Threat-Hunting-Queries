@@ -12,10 +12,9 @@ let SuspiciousDirs = dynamic(["\\Users\\Public","\\ProgramData","\\Windows\\Temp
 
 DeviceProcessEvents
 | where Timestamp > ago(lookback)
-| extend
-    FileLower = tolower(FileName),
-    OrigLower = tolower(tostring(column_ifexists("ProcessVersionInfoOriginalFileName",""))),
-    HasOrig = isnotempty(OrigLower)
+| extend FileLower = tolower(FileName)
+| extend OrigLower = tolower(tostring(column_ifexists("ProcessVersionInfoOriginalFileName","")))
+| extend HasOrig = isnotempty(OrigLower)
 | where FileLower in~ (TargetProcs) or (HasOrig and OrigLower in~ (TargetProcs))
 | where ProcessCommandLine has_any (
     "http","https","ftp",
@@ -24,9 +23,9 @@ DeviceProcessEvents
     " -o "," --output "," -OutFile ","--remote-name",
     "invoke-webrequest","iwr","invoke-restmethod","irm","downloadstring","new-object net.webclient"
 )
+| extend HasNet = ProcessCommandLine matches regex @"(?i)(http[s]?://|ftp://)"
 | extend
     IsMasqueraded = HasOrig and FileLower != OrigLower,
-    HasNet = ProcessCommandLine matches regex @"(?i)(http[s]?://|ftp://)",
     HasScript = ProcessCommandLine has_any ("downloadstring","iex","-enc","frombase64string"),
     BadDLLPath = ProcessCommandLine has ".dll" and ProcessCommandLine has_any (SuspiciousDirs),
     WeirdExport = bool(false),

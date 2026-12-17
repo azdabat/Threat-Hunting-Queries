@@ -12,10 +12,9 @@ let SuspiciousDirs = dynamic(["\\Users\\Public","\\ProgramData","\\Windows\\Temp
 
 DeviceProcessEvents
 | where Timestamp > ago(lookback)
-| extend
-    FileLower = tolower(FileName),
-    OrigLower = tolower(tostring(column_ifexists("ProcessVersionInfoOriginalFileName",""))),
-    HasOrig = isnotempty(OrigLower)
+| extend FileLower = tolower(FileName)
+| extend OrigLower = tolower(tostring(column_ifexists("ProcessVersionInfoOriginalFileName","")))
+| extend HasOrig = isnotempty(OrigLower)
 | where FileLower in~ (TargetProcs) or (HasOrig and OrigLower in~ (TargetProcs))
 | where ProcessCommandLine has_any (
     "-p "," -pn ",".dump","!","-c ",

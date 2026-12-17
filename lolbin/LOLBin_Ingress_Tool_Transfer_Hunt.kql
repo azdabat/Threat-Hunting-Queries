@@ -21,14 +21,13 @@ DeviceProcessEvents
     " -o "," --output "," -OutFile ","--remote-name",
     "invoke-webrequest","iwr","invoke-restmethod","irm","downloadstring","new-object net.webclient"
 )
-| extend
-    HasNet = ProcessCommandLine matches regex @"(?i)(http[s]?://|ftp://)",
-    HasScript = ProcessCommandLine has_any ("downloadstring","iex","-enc","frombase64string"),
-    BadDLLPath = ProcessCommandLine has ".dll" and ProcessCommandLine has_any (SuspiciousDirs),
-    WeirdExport = bool(false),
-    BadParent = InitiatingProcessFileName in~ (SuspiciousParents),
-    IsDownloader = HasNet,
-    IsPersistence = bool(false)
+| extend HasNet = ProcessCommandLine matches regex @"(?i)(http[s]?://|ftp://)"
+| extend HasScript = ProcessCommandLine has_any ("downloadstring","iex","-enc","frombase64string")
+| extend BadDLLPath = ProcessCommandLine has ".dll" and ProcessCommandLine has_any (SuspiciousDirs)
+| extend WeirdExport = bool(false)
+| extend BadParent = InitiatingProcessFileName in~ (SuspiciousParents)
+| extend IsDownloader = HasNet
+| extend IsPersistence = bool(false)
 | extend RiskScore =
     0
     + iif(HasNet or IsDownloader, 60, 0)
